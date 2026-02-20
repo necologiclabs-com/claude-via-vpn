@@ -1,0 +1,4 @@
+[profile claude-code]
+role_arn = arn:aws:iam::<YOUR_ACCOUNT_ID>:role/AABG-Claude-Code-ClientVPN-BedrockAccessRole
+source_profile = bedrock-user
+region = ap-northeast-1

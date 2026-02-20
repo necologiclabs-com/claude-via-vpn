@@ -1,0 +1,8 @@
+output/
+*.pem
+*.key
+*.crt
+*.ovpn
+cert-arns.env
+deploy-outputs.env
+developer.env

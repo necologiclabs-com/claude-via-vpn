@@ -1,0 +1,3 @@
+.devcontainer/.env
+.devcontainer/vpn/
+.devcontainer/aws/credentials

@@ -1,0 +1,21 @@
+# ローカル開発用サービス（DynamoDB Local 等）
+# 使い方: start-local-services.sh で起動、または手動で docker compose -f docker-compose.local.yml up -d
+
+services:
+  dynamodb-local:
+    image: amazon/dynamodb-local:latest
+    container_name: dynamodb-local
+    ports:
+      - "8000:8000"
+    volumes:
+      - dynamodb-data:/home/dynamodblocal/data
+    command: "-jar DynamoDBLocal.jar -sharedDb -dbPath /home/dynamodblocal/data"
+    networks:
+      - claude-dev-net
+
+volumes:
+  dynamodb-data:
+
+networks:
+  claude-dev-net:
+    external: true

@@ -1,0 +1,284 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  VPC, VPC Endpoint (Bedrock Runtime), and AWS Client VPN Endpoint for Claude Code access.
+  EC2 不要 — VPC Endpoint によるプライベート接続 + IAM ロール (SigV4) で認証。
+
+Parameters:
+  ServerCertificateArn:
+    Type: String
+    Description: ACM サーバー証明書の ARN
+
+  ClientCertificateArn:
+    Type: String
+    Description: ACM クライアント証明書の ARN
+
+  VpcCidrBlock:
+    Type: String
+    Default: "10.100.0.0/16"
+    Description: VPC の CIDR ブロック
+
+  SubnetCidrBlock:
+    Type: String
+    Default: "10.100.1.0/24"
+    Description: プライベートサブネットの CIDR ブロック
+
+  ClientCidrBlock:
+    Type: String
+    Default: "10.200.0.0/16"
+    Description: VPN クライアントに割り当てる CIDR ブロック
+
+  OwnerTag:
+    Type: String
+    Default: "AABG-rei-yamamoto"
+    Description: Owner タグの値
+
+  ProjectTag:
+    Type: String
+    Default: "AABG-Claude-Code"
+    Description: Project タグの値
+
+Resources:
+  # ===========================================================================
+  # ネットワーク（プライベートサブネット — IGW 不要）
+  # ===========================================================================
+
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: !Ref VpcCidrBlock
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-vpc"
+        - Key: Owner
+          Value: !Ref OwnerTag
+        - Key: Project
+          Value: !Ref ProjectTag
+
+  PrivateSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: !Ref SubnetCidrBlock
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-private-subnet"
+        - Key: Owner
+          Value: !Ref OwnerTag
+        - Key: Project
+          Value: !Ref ProjectTag
+
+  PrivateRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-private-rt"
+        - Key: Owner
+          Value: !Ref OwnerTag
+        - Key: Project
+          Value: !Ref ProjectTag
+
+  SubnetRouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateSubnet
+      RouteTableId: !Ref PrivateRouteTable
+
+  # ===========================================================================
+  # VPC Endpoint（Bedrock Runtime — プライベート接続）
+  # ===========================================================================
+
+  EndpointSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: !Sub "VPC Endpoint security group - ${AWS::StackName}"
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          SourceSecurityGroupId: !Ref VpnSecurityGroup
+          Description: "HTTPS from VPN clients to Bedrock Endpoint"
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-endpoint-sg"
+        - Key: Owner
+          Value: !Ref OwnerTag
+        - Key: Project
+          Value: !Ref ProjectTag
+
+  BedrockVpcEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref Vpc
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.bedrock-runtime"
+      VpcEndpointType: Interface
+      SubnetIds:
+        - !Ref PrivateSubnet
+      SecurityGroupIds:
+        - !Ref EndpointSecurityGroup
+      PrivateDnsEnabled: true
+
+  # ===========================================================================
+  # CloudWatch Logs（VPN 接続ログ）
+  # ===========================================================================
+  # LogGroup と LogStream は CloudFormation の外で手動作成
+  # （CloudFormation の自動タグが CloudWatch Logs と非互換のため）
+  # 作成は deploy.sh で実行
+
+  # ===========================================================================
+  # Client VPN
+  # ===========================================================================
+
+  VpnSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: !Sub "Client VPN security group - ${AWS::StackName}"
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: "-1"
+          CidrIp: !Ref ClientCidrBlock
+          Description: "Allow all traffic from VPN client CIDR"
+      SecurityGroupEgress:
+        - IpProtocol: "-1"
+          CidrIp: !Ref VpcCidrBlock
+          Description: "Allow all traffic to VPC CIDR"
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-vpn-sg"
+        - Key: Owner
+          Value: !Ref OwnerTag
+        - Key: Project
+          Value: !Ref ProjectTag
+
+  ClientVpnEndpoint:
+    Type: AWS::EC2::ClientVpnEndpoint
+    Properties:
+      Description: !Sub "Client VPN for Claude Code Bedrock access - ${AWS::StackName}"
+      ClientCidrBlock: !Ref ClientCidrBlock
+      ServerCertificateArn: !Ref ServerCertificateArn
+      AuthenticationOptions:
+        - Type: certificate-authentication
+          MutualAuthentication:
+            ClientRootCertificateChainArn: !Ref ClientCertificateArn
+      ConnectionLogOptions:
+        Enabled: true
+        CloudwatchLogGroup: !Sub "/aws/client-vpn/${AWS::StackName}"
+        CloudwatchLogStream: "connection-log"
+      SplitTunnel: true
+      # VPC DNS サーバー = VPC CIDR のベースアドレス + 2
+      DnsServers:
+        - "10.100.0.2"
+      TransportProtocol: udp
+      VpnPort: 443
+      SelfServicePortal: enabled
+      SecurityGroupIds:
+        - !Ref VpnSecurityGroup
+      VpcId: !Ref Vpc
+      TagSpecifications:
+        - ResourceType: client-vpn-endpoint
+          Tags:
+            - Key: Name
+              Value: !Sub "${AWS::StackName}-endpoint"
+            - Key: Owner
+              Value: !Ref OwnerTag
+            - Key: Project
+              Value: !Ref ProjectTag
+
+  VpnTargetNetworkAssociation:
+    Type: AWS::EC2::ClientVpnTargetNetworkAssociation
+    Properties:
+      ClientVpnEndpointId: !Ref ClientVpnEndpoint
+      SubnetId: !Ref PrivateSubnet
+
+  VpnAuthorizationRule:
+    Type: AWS::EC2::ClientVpnAuthorizationRule
+    Properties:
+      ClientVpnEndpointId: !Ref ClientVpnEndpoint
+      TargetNetworkCidr: !Ref VpcCidrBlock
+      AuthorizeAllGroups: true
+      Description: "Allow access to entire VPC"
+
+  # ===========================================================================
+  # IAM ロール（Bedrock アクセス用 — 開発者が AssumeRole で利用）
+  # ===========================================================================
+
+  BedrockAccessRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${AWS::StackName}-BedrockAccessRole"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub "arn:aws:iam::${AWS::AccountId}:root"
+            Action: "sts:AssumeRole"
+      MaxSessionDuration: 43200
+      Policies:
+        - PolicyName: BedrockInvokePolicy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: BedrockInvoke
+                Effect: Allow
+                Action:
+                  - "bedrock:InvokeModel"
+                  - "bedrock:InvokeModelWithResponseStream"
+                Resource: "*"
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-bedrock-role"
+        - Key: Owner
+          Value: !Ref OwnerTag
+        - Key: Project
+          Value: !Ref ProjectTag
+
+Outputs:
+  VpcId:
+    Description: 作成された VPC ID
+    Value: !Ref Vpc
+    Export:
+      Name: !Sub "${AWS::StackName}-VpcId"
+
+  SubnetId:
+    Description: 作成されたサブネット ID
+    Value: !Ref PrivateSubnet
+    Export:
+      Name: !Sub "${AWS::StackName}-SubnetId"
+
+  ClientVpnEndpointId:
+    Description: Client VPN Endpoint ID
+    Value: !Ref ClientVpnEndpoint
+    Export:
+      Name: !Sub "${AWS::StackName}-EndpointId"
+
+  VpnSecurityGroupId:
+    Description: VPN Security Group ID
+    Value: !Ref VpnSecurityGroup
+    Export:
+      Name: !Sub "${AWS::StackName}-VpnSgId"
+
+  BedrockVpcEndpointId:
+    Description: Bedrock VPC Endpoint ID（deploy.sh で DNS 名を取得するために使用）
+    Value: !Ref BedrockVpcEndpoint
+
+  SelfServicePortalUrl:
+    Description: VPN セルフサービスポータル URL
+    Value: !Sub "https://self-service.clientvpn.amazonaws.com/endpoints/${ClientVpnEndpoint}"
+
+  BedrockAccessRoleArn:
+    Description: Bedrock アクセス用 IAM ロール ARN
+    Value: !GetAtt BedrockAccessRole.Arn
+
+  NextSteps:
+    Description: デプロイ後の手順
+    Value: >-
+      1. .ovpn クライアント設定ファイルを生成してください。
+      2. 開発者用 IAM ユーザーを作成し、sts:AssumeRole 権限を付与してください。
+      3. 開発者に .ovpn ファイル、ロール ARN、VPC Endpoint DNS 名を配布してください。

@@ -1,0 +1,53 @@
+{
+  "name": "Claude Code (Bedrock)",
+  "build": {
+    "dockerfile": "Dockerfile"
+  },
+  "initializeCommand": "docker network create claude-dev-net 2>/dev/null || true",
+  "runArgs": [
+    "--env-file", "${localWorkspaceFolder}/.devcontainer/.env",
+    "--cap-add=NET_ADMIN",
+    "--device=/dev/net/tun",
+    "--network=claude-dev-net"
+  ],
+  "mounts": [
+    "source=${localWorkspaceFolder}/.devcontainer/vpn,target=/home/node/.vpn,type=bind,readonly",
+    "source=/var/run/docker.sock,target=/var/run/docker.sock,type=bind",
+    "source=${localWorkspaceFolder}/.devcontainer/aws,target=/home/node/.aws,type=bind,readonly"
+  ],
+  "postStartCommand": "connect-vpn.sh",
+  "containerEnv": {
+    "CLAUDE_CODE_USE_BEDROCK": "1",
+    "AWS_REGION": "ap-northeast-1",
+    "AWS_PROFILE": "claude-code",
+    "ANTHROPIC_MODEL": "jp.anthropic.claude-sonnet-4-5-20250929-v1:0",
+    "ANTHROPIC_SMALL_FAST_MODEL": "jp.anthropic.claude-haiku-4-5-20251001-v1:0",
+    "DYNAMODB_LOCAL_ENDPOINT": "http://dynamodb-local:8000",
+    "SAM_CLI_TELEMETRY": "0"
+  },
+  "remoteEnv": {
+    "LOCAL_WORKSPACE_FOLDER": "${localWorkspaceFolder}"
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "anthropic.claude-code",
+        "amazonwebservices.aws-toolkit-vscode",
+        "ms-python.python",
+        "ms-python.debugpy"
+      ],
+      "settings": {
+        "claudeCode.disableLoginPrompt": true,
+        "claudeCode.selectedModel": "jp.anthropic.claude-sonnet-4-5-20250929-v1:0",
+        "claudeCode.environmentVariables": [
+          { "name": "CLAUDE_CODE_USE_BEDROCK", "value": "1" },
+          { "name": "AWS_REGION", "value": "ap-northeast-1" },
+          { "name": "AWS_PROFILE", "value": "claude-code" },
+          { "name": "ANTHROPIC_MODEL", "value": "jp.anthropic.claude-sonnet-4-5-20250929-v1:0" },
+          { "name": "ANTHROPIC_SMALL_FAST_MODEL", "value": "jp.anthropic.claude-haiku-4-5-20251001-v1:0" }
+        ]
+      }
+    }
+  },
+  "remoteUser": "node"
+}

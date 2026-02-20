@@ -1,0 +1,16 @@
+services:
+  vpn-setup:
+    build: .
+    volumes:
+      - ./output:/output
+      - ./cfn:/cfn:ro
+      - ~/.aws:/root/.aws:ro
+    environment:
+      - AWS_REGION=ap-northeast-1
+      - AWS_PROFILE=main
+      - VPC_CIDR=10.100.0.0/16
+      - CLIENT_CIDR=10.200.0.0/16
+      # MFA対応: 環境変数で一時認証情報を直接渡す場合はこちらを使用
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID:-}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY:-}
+      - AWS_SESSION_TOKEN=${AWS_SESSION_TOKEN:-}
