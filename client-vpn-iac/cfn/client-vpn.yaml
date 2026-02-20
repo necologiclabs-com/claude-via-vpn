@@ -205,6 +205,38 @@ Resources:
       Description: "Allow access to entire VPC"
 
   # ===========================================================================
+  # IAM ユーザー（Bedrock 実行者 — AssumeRole で BedrockAccessRole を利用）
+  # ===========================================================================
+
+  BedrockUser:
+    Type: AWS::IAM::User
+    Properties:
+      UserName: "AI-Developer"
+      Policies:
+        - PolicyName: AssumeBedrockRole
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: AllowAssumeBedrockRole
+                Effect: Allow
+                Action: "sts:AssumeRole"
+                Resource: !Sub "arn:aws:iam::${AWS::AccountId}:role/${AWS::StackName}-BedrockAccessRole"
+      Tags:
+        - Key: Name
+          Value: "AI-Developer"
+        - Key: AppID
+          Value: "true"
+        - Key: Owner
+          Value: !Ref OwnerTag
+        - Key: Project
+          Value: !Ref ProjectTag
+
+  BedrockUserAccessKey:
+    Type: AWS::IAM::AccessKey
+    Properties:
+      UserName: !Ref BedrockUser
+
+  # ===========================================================================
   # IAM ロール（Bedrock アクセス用 — 開発者が AssumeRole で利用）
   # ===========================================================================
 
@@ -217,7 +249,7 @@ Resources:
         Statement:
           - Effect: Allow
             Principal:
-              AWS: !Sub "arn:aws:iam::${AWS::AccountId}:root"
+              AWS: !GetAtt BedrockUser.Arn
             Action: "sts:AssumeRole"
       MaxSessionDuration: 43200
       Policies:
@@ -276,9 +308,21 @@ Outputs:
     Description: Bedrock アクセス用 IAM ロール ARN
     Value: !GetAtt BedrockAccessRole.Arn
 
+  BedrockUserName:
+    Description: Bedrock 実行用 IAM ユーザー名
+    Value: !Ref BedrockUser
+
+  BedrockUserAccessKeyId:
+    Description: Bedrock 実行用 IAM ユーザーのアクセスキー ID
+    Value: !Ref BedrockUserAccessKey
+
+  BedrockUserSecretAccessKey:
+    Description: Bedrock 実行用 IAM ユーザーのシークレットアクセスキー（初回のみ表示）
+    Value: !GetAtt BedrockUserAccessKey.SecretAccessKey
+
   NextSteps:
     Description: デプロイ後の手順
     Value: >-
       1. .ovpn クライアント設定ファイルを生成してください。
-      2. 開発者用 IAM ユーザーを作成し、sts:AssumeRole 権限を付与してください。
+      2. Outputs の AccessKeyId / SecretAccessKey を .devcontainer/aws/credentials に設定してください。
       3. 開発者に .ovpn ファイル、ロール ARN、VPC Endpoint DNS 名を配布してください。
